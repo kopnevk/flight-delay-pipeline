@@ -18,8 +18,6 @@
 
 Состав стенда задаёт [главный Compose-файл](docker-compose-clickhouse-airflow-kafka-final.yaml). Он подключает конфигурации [Kafka](kafka/docker-compose-kafka.yaml), [ClickHouse](clickhouse/docker-compose-clickhouse.yaml) и [Airflow](airflow/docker-compose-airflow.yaml) по относительным путям. На контрольном стенде использовались Kafka 3.9.1 в режиме KRaft, ClickHouse 26.7.1, Keeper 26.3, Airflow 2.11.2 с LocalExecutor, PostgreSQL 13 и Redis 7.2.
 
-> Стенд предназначен для локальной работы. Перед публикацией проверьте пароли в XML и YAML, а также настройки доступа. Не публикуйте рабочие данные, журналы и локальные секреты. Сохраните конфигурационные XML в обеих папках `clickhouse/fs/volumes/*/etc/`. Docker монтирует эти файлы при запуске.
-
 ### 1. Запуск на чистом стенде
 
 Откройте терминал в корне проекта. В одной сессии задайте имя основного файла одним из способов.
@@ -38,8 +36,6 @@ export COMPOSE_FILE=docker-compose-clickhouse-airflow-kafka-final.yaml
 export AIRFLOW_UID=$(id -u)
 mkdir -p airflow/{logs,plugins,config}
 ```
-
-Для управления старым проектом дополнительно задайте `$env:COMPOSE_PROJECT_NAME = "clickhouse-airflow-kafka-final"` в PowerShell или `export COMPOSE_PROJECT_NAME=clickhouse-airflow-kafka-final` в Bash, если именно это имя показала проверка. В новом терминале переменные нужно задать снова.
 
 Выполните из корня проекта, сохраняя исходные имена вложенных каталогов и YAML.
 
@@ -86,7 +82,7 @@ docker exec kafka-kraft-single /opt/kafka/bin/kafka-topics.sh --bootstrap-server
 {
   "bootstrap.servers": "kafka:9092",
   "group.id": "airflow_kafka_watcher_group",
-  "security.protocol": "PLAINTEXT"
+  "security.protocol": "PLAINTEXT",
   "auto.offset.reset": "earliest"
 }
 ```
