@@ -1,136 +1,104 @@
-# Flight Delay Pipeline для Ubuntu в виртуальной машине
+# Flight Delay Pipeline — запуск на Ubuntu в виртуальной машине
 
-Ветка `linux` предназначена для запуска сервисов в Ubuntu с доступом к Airflow и ClickHouse с хоста. Для локального запуска на Windows используйте [ветку main](https://github.com/kopnevk/flight-delay-pipeline/tree/main).
+Конвейер обработки авиарейсов на Apache Kafka, ClickHouse и Apache Airflow. Все команды выполняйте в одном терминале Ubuntu. Браузер и DBeaver можно открыть на хосте.
 
-Учебный проект по дисциплине «Основы работы с большими данными», лабораторная работа № 8. Конвейер принимает данные об авиарейсах из Kafka, проверяет их в ClickHouse и формирует дневную и годовую статистику. Apache Airflow запускает обработку при поступлении сообщений.
+## 1. Подготовьте проект
 
-Источник — [Algo0o/flight_delay на Hugging Face](https://huggingface.co/datasets/Algo0o/flight_delay/tree/main/data_cleaned). Файл `Airline.csv` содержит 18 005 084 записи без учёта строки заголовков. Для демонстрации достаточно части файла.
+Понадобятся Docker Engine, Docker Compose v2 с поддержкой `include` и Python 3. Дополнительные библиотеки Python устанавливать не нужно.
 
-[Ubuntu в виртуальной машине](#linux) · [Настройка стенда](#setup) · [Проверка результата](#check)
+Выберите один из двух способов. Если проект уже скачан, откройте терминал в папке с `producer.py` и перейдите к общей подготовке.
 
-## Как проходит обработка
+### Вариант 1. Через Git
 
-1. [producer.py](producer.py) читает CSV, приводит имена полей к нижнему регистру, заменяет пустые значения на JSON `null` и передаёт по одной записи в Kafka через консольный producer внутри контейнера. Сообщения распределяются по трём партициям топика `flights_stream`.
-2. ClickHouse читает топик в группе `clickhouse_flights_group`. Из таблицы `staging.flights_queue` сообщения через `staging.mv_flights_kafka` попадают в `staging.flights_raw`. Срок хранения сырых данных — 30 дней.
-3. [Управляющий DAG](airflow/dags/flights_kafka_watcher_dag.py) в группе `airflow_kafka_watcher_group` ожидает сообщение, вычитывает партию и запускает основной DAG. Оператор запрашивает фиксацию смещений в конце обработки партии. Функции обратного вызова находятся в том же Python-модуле.
-4. [Основной DAG](airflow/dags/flights_incremental_etl_dag.py) проверяет наличие новых строк, определяет верхнюю границу интервала и параллельно заполняет `storage.flights_clean` и `staging.flights_errors`. Задача `check_results` получает счётчики через XCom, а `notify` записывает сводку в журнал.
-5. Материализованные представления обновляют таблицы AggregatingMergeTree. Дневная витрина группирует данные по дате, перевозчику и аэропорту вылета, годовая — по году и перевозчику.
-
-## Подготовка стенда
-
-Понадобятся Docker с поддержкой Linux-контейнеров, Docker Compose v2 с поддержкой `include`, Python 3 и SQL-клиент, например DBeaver. Генератор использует стандартную библиотеку Python и команду `docker exec`. Для клонирования нужен Git. Скачайте CSV отдельно и сохраните строку с именами столбцов.
-
-Состав стенда задаёт [главный Compose-файл](docker-compose-clickhouse-airflow-kafka-final.yaml). Он подключает конфигурации [Kafka](kafka/docker-compose-kafka.yaml), [ClickHouse](clickhouse/docker-compose-clickhouse.yaml) и [Airflow](airflow/docker-compose-airflow.yaml) по относительным путям. На контрольном стенде использовались Kafka 3.9.1 в режиме KRaft, ClickHouse 26.7.1, Keeper 26.3, Airflow 2.11.2 с LocalExecutor, PostgreSQL 13 и Redis 7.2.
-
-<a id="linux"></a>
-## Запуск на Linux в виртуальной машине (Ubuntu, Bash)
-
-Установите Docker Engine с плагином Docker Compose. Откройте Bash под пользователем с доступом к Docker. Команда `id -u` передаёт Airflow идентификатор текущего пользователя, чтобы он мог записывать журналы на диске.
-
-### 1. Скачайте проект
+В терминале Ubuntu с установленным Git выполните команды для клонирования ветки `linux`.
 
 ```bash
-git clone --branch linux https://github.com/kopnevk/flight-delay-pipeline.git
+git clone --branch linux --single-branch https://github.com/kopnevk/flight-delay-pipeline.git
 cd flight-delay-pipeline
 ```
 
-### 2. Настройка сетевого доступа
+### Вариант 2. Через ZIP без Git
 
-Для подключения к ClickHouse и Airflow с основной машины
-необходимо проверить IP-адрес виртуальной машины.
+1. Скачайте [ZIP-архив ветки linux](https://github.com/kopnevk/flight-delay-pipeline/archive/refs/heads/linux.zip) и распакуйте его в Ubuntu.
+2. Откройте папку `flight-delay-pipeline-linux`, где лежит `producer.py`.
+3. Щёлкните правой кнопкой мыши по свободному месту в папке и выберите **Открыть в терминале**.
 
-```bash
-ip -4 -br addr
-```
+### Общая подготовка для обоих вариантов
 
-По умолчанию в конфигурации проекта указан IP-адрес
-`192.168.56.116`. Если IP-адрес виртуальной машины отличается,
-замените его в разделе `ports` следующих файлов:
+Скачайте [Airline.csv с Hugging Face](https://huggingface.co/datasets/Algo0o/flight_delay/tree/main/data_cleaned) и положите файл рядом с `producer.py`. Сохраните имя `Airline.csv` с учётом регистра.
 
-- [docker-compose-clickhouse.yaml](clickhouse/docker-compose-clickhouse.yaml)
-  — порты `8123` и `9000`.
-- [docker-compose-airflow.yaml](airflow/docker-compose-airflow.yaml)
-  — порт `8080`.
-
-Привязки к `127.0.0.1` необходимо сохранить.
-
-Для сетевого взаимодействия между хостом и виртуальной
-машиной рекомендуется использовать адаптер Host-only.
-Для доступа к интернету можно использовать дополнительный
-адаптер NAT.
-
-### 3. Подготовьте окружение и запустите сервисы
-
-Выполняйте команды из корня проекта в одной сессии Bash. В новом терминале повторите обе команды `export`.
+В начале каждой сессии терминала выполняйте этот блок из папки проекта.
 
 ```bash
 export COMPOSE_FILE=docker-compose-clickhouse-airflow-kafka-final.yaml
 export AIRFLOW_UID="$(id -u)"
-mkdir -p airflow/{logs,plugins,config}
-
-docker compose version
-python3 --version
-docker compose config --quiet
-docker compose config | grep host_ip
-docker compose build airflow-init
-docker compose up -d kafka clickhouse-keeper-single-node clickhouse-single-node
-docker compose up airflow-init
+ls producer.py Airline.csv "$COMPOSE_FILE"
+ip -4 -br addr
 ```
 
-Дождитесь завершения `airflow-init` с кодом `0`. Затем запустите остальные компоненты Airflow.
+## 2. Проверьте IP виртуальной машины
+
+Для VirtualBox удобно использовать NAT для интернета и Host-only для связи с хостом. Найдите IPv4-адрес Ubuntu в сети Host-only без маски `/24`.
+
+Если адрес **192.168.56.116**, переходите к шагу 3. Если он другой, выполните блок ниже и введите адрес Ubuntu. Команда заменит IP в настройках портов ClickHouse и Airflow.
 
 ```bash
-docker compose up -d airflow-webserver airflow-scheduler airflow-triggerer
+read -rp 'IPv4 Ubuntu: ' vm_ip
+if ip -4 -o addr show | awk '{print $4}' | cut -d/ -f1 | grep -Fxq "$vm_ip"; then
+  sed -i "s/192[.]168[.]56[.]116:/$vm_ip:/g" clickhouse/docker-compose-clickhouse.yaml airflow/docker-compose-airflow.yaml
+else
+  echo 'Адрес не найден на интерфейсах Ubuntu. Проверьте IP и повторите шаг.'
+fi
+```
+
+## 3. Запустите сервисы
+
+```bash
+mkdir -p airflow/{logs,plugins,config}
+docker compose config --quiet &&
+docker compose build airflow-init &&
+docker compose up -d --no-build &&
 docker compose ps -a
-docker compose exec airflow-scheduler airflow dags list-import-errors
 ```
 
-### 4. Проверьте подключения с хоста
+Дождитесь `Exited (0)` у `airflow-init` и `healthy` у веб-сервера, планировщика и триггера Airflow. Повторно проверить состояние можно командой `docker compose ps -a`.
 
-Для примера используется адрес `192.168.56.116`. Подставьте адрес своей Ubuntu.
+## 4. Создайте топик Kafka
 
-| Сервис | Адрес на хосте | Назначение |
+```bash
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic flights_stream --partitions 3 --replication-factor 1
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --describe --topic flights_stream
+```
+
+В выводе должно быть `PartitionCount: 3`.
+
+## 5. Создайте таблицы ClickHouse
+
+Выполните один раз на пустом стенде. Если таблицы уже созданы, пропустите этот шаг.
+
+```bash
+docker compose exec -T clickhouse-single-node clickhouse-client --user admin --password admin --multiquery < SQL/CreateFlightsDB.sql
+```
+
+Для DBeaver на хосте укажите IP Ubuntu, порт `8123`, базу `default`, логин `admin` и пароль `admin`.
+
+## 6. Настройте Airflow
+
+Откройте на хосте `http://192.168.56.116:8080`, подставив IP Ubuntu. В самой Ubuntu доступен [localhost:8080](http://localhost:8080). Логин и пароль — `airflow`.
+
+В **Admin → Connections** создайте два подключения. Если подключение уже есть, проверьте его параметры.
+
+| Поле | ClickHouse | Apache Kafka |
 |---|---|---|
-| Airflow | `http://192.168.56.116:8080` | Веб-интерфейс |
-| ClickHouse | `192.168.56.116:8123` | HTTP, DBeaver |
-| ClickHouse | `192.168.56.116:9000` | Нативный клиент |
+| Connection Id | `click_test` | `kafka_default` |
+| Connection Type | ClickHouse | Apache Kafka |
+| Host | `clickhouse-single-node` | — |
+| Port | `8123` | — |
+| Schema | `default` | — |
+| Login | `admin` | — |
+| Password | `admin` | — |
 
-Проверьте доступ с Windows в PowerShell.
-
-```powershell
-$vm = "192.168.56.116"
-Invoke-RestMethod "http://${vm}:8123/ping"
-8080,8123,9000 | ForEach-Object { Test-NetConnection -ComputerName $vm -Port $_ | Select-Object RemotePort,TcpTestSucceeded }
-```
-
-ClickHouse должен ответить `Ok.`, а для каждого порта ожидается `True`. При ошибке проверьте сеть виртуальной машины, правила межсетевого экрана и вывод `docker compose ps` в Ubuntu. Ошибка `cannot assign requested address` обычно означает, что указанный IP отсутствует на интерфейсах гостевой ОС.
-
-Внутри сети Docker остаются адреса `kafka:9092` и `clickhouse-single-node:8123`. Генератор и команды `docker exec` запускаются в Ubuntu. Подключение внешнего клиента к Kafka для этой схемы не требуется.
-
-<a id="setup"></a>
-### 5. Создайте топик и схему ClickHouse
-
-Эти шаги выполняются один раз на пустом стенде после запуска контейнеров. Команды Docker выполняйте в Ubuntu. [Dockerfile](airflow/Dockerfile) устанавливает провайдеры Kafka и ClickHouse без фиксации версий. При новой сборке проверьте отсутствие ошибок импорта DAG.
-
-```text
-docker exec kafka-kraft-single /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic flights_stream --partitions 3 --replication-factor 1
-docker exec kafka-kraft-single /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic flights_stream
-```
-
-Убедитесь, что в выводе есть `PartitionCount: 3`. Команда создания не изменяет существующий топик.
-
-В DBeaver подключитесь к ClickHouse по адресу `127.0.0.1:8123` внутри Ubuntu или `192.168.56.116:8123` с хоста через HTTP, начальная база — `default`. Для пользователя `admin` используйте пароль из локального файла `clickhouse/fs/volumes/clickhouse-node-01/etc/clickhouse-server/users.d/users.xml`.
-
-На пустом стенде до запуска генератора выполните [SQL/CreateFlightsDB.sql](SQL/CreateFlightsDB.sql) целиком как SQL-скрипт. Повторный запуск на существующих таблицах может завершиться ошибкой.
-
-### 6. Настройте подключения Airflow
-
-Откройте [локальный Airflow](http://localhost:8080) или `http://192.168.56.116:8080` с хоста. При стандартной учебной настройке логин и пароль — `airflow`. Если значения переопределены, используйте учётную запись из airflow-init. В меню **Admin → Connections** настройте два подключения.
-
-| Connection ID | Тип | Параметры |
-|---|---|---|
-| `click_test` | ClickHouse | Host `clickhouse-single-node`, порт `8123`, база `default`, пользователь `admin` и его локальный пароль |
-| `kafka_default` | Apache Kafka | Конфигурация клиента в поле Config Dict приведена ниже |
+В поле **Config Dict** подключения `kafka_default` вставьте:
 
 ```json
 {
@@ -141,82 +109,31 @@ docker exec kafka-kraft-single /opt/kafka/bin/kafka-topics.sh --bootstrap-server
 }
 ```
 
-Внутри сети Docker используются имена сервисов. На вкладке DAGs включите сначала `flights_incremental_etl_dag`, затем `flights_kafka_watcher_dag`. У основного DAG нет расписания. Управляющий работает с `@continuous`. Пока в топике нет новых сообщений, задача `wait_for_kafka_stream` ожидает в состоянии `deferred`.
+Сохраните подключения. В **DAGs** включите сначала `flights_incremental_etl_dag`, затем `flights_kafka_watcher_dag`. Дождитесь состояния `deferred` у задачи `wait_for_kafka_stream`.
 
-### 7. Отправьте данные из Ubuntu
-
-Скопируйте CSV в Ubuntu. Дождитесь состояния `deferred` у сенсора. В параметре `--file` укажите путь к CSV внутри виртуальной машины.
-
-Для проверки отправьте 10 сообщений.
+## 7. Отправьте 10 000 записей
 
 ```bash
-python3 producer.py --file "$HOME/Downloads/Airline.csv" --limit 10 --delay 0 --error-every 5 --business-error-every 10
+python3 producer.py --limit 10000 --delay 0 --error-every 5 --business-error-every 10 > producer.log && tail -n 5 producer.log
 ```
 
-Для воспроизведения параметров контрольного запуска из отчёта выполните команду ниже. При каждом запуске чтение начинается с первой строки данных, поэтому пробные записи попадут в общий итог повторно.
+Каждое пятое сообщение содержит повреждённый JSON, кроме каждого десятого, где генератор создаёт бизнес-ошибку. Повторный запуск снова отправит первые строки CSV.
+
+## 8. Проверьте результат
+
+После завершения ETL выполните:
 
 ```bash
-python3 producer.py --file "$HOME/Downloads/Airline.csv" --limit 200000 --delay 0 --error-every 5
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:9092 --describe --group clickhouse_flights_group --group airflow_kafka_watcher_group
+docker compose exec -T clickhouse-single-node clickhouse-client --user admin --password admin --query "SELECT (SELECT count() FROM staging.flights_raw) AS raw_count, (SELECT count() FROM storage.flights_clean) AS clean_count, (SELECT count() FROM staging.flights_errors) AS errors_count FORMAT Vertical"
 ```
 
-Перейдите к [проверке результата](#check).
+Ожидается `LAG = 0` по всем трём партициям обеих групп. После одной отправки на пустом стенде `raw_count = 10000` и `clean_count + errors_count = 10000`. Дополнительные проверки и замеры производительности находятся в [SQL/TestsFlights.sql](SQL/TestsFlights.sql).
 
-## Параметры генератора
-
-| Аргумент | Назначение | По умолчанию |
-|---|---|---|
-| `--file` | Путь к CSV | `Airline.csv` |
-| `--limit` | Максимум записей, 0 означает весь файл | 0 |
-| `--delay` | Пауза между записями в секундах | 0.5 |
-| `--error-every` | Обрезать каждое N-е JSON-сообщение до половины длины, 0 отключает повреждение | 0 |
-| `--business-error-every` | Каждое N-е сообщение содержит искусственную бизнес-ошибку, 0 отключает генерацию | 0 |
-
-Каждый запуск начинает чтение с первой строки данных. При повторной отправке записи добавятся снова. Проверку бизнес-правил выполняет ClickHouse.
-
-Генератор выводит одну из трёх меток.
-
-- `VALID` — запись без искусственных изменений.
-- `JSON_ERROR` — синтаксически повреждённое JSON-сообщение.
-- `BUSINESS_ERROR` — корректный JSON с противоречивыми значениями
-  `dep_delay` и `dep_delay_over15`.
-
-При совпадении условий приоритет имеет бизнес-ошибка.
-Оба параметра генерации ошибок по умолчанию отключены.
-
-<a id="check"></a>
-## Проверка результата
-
-Сравните смещения до отправки, во время чтения и после обработки партии.
+## 9. Остановите стенд
 
 ```bash
-docker exec kafka-kraft-single /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group clickhouse_flights_group --group airflow_kafka_watcher_group
+docker compose stop
 ```
 
-После чтения ожидается `LAG = 0` по всем трём партициям каждой группы. Завершение загрузки в ClickHouse проверяется отдельно. В Airflow откройте Grid основного DAG и сравните XCom задач `load_valid_data`, `load_error_data` и `check_results` за один запуск. Задача `notify` выводит итог в Logs.
-
-В [SQL/TestsFlights.sql](SQL/TestsFlights.sql) собраны проверки карантина, баланса, агрегатов и производительности. При проверке баланса дождитесь завершения ETL и остановки генератора.
-
-- Объём `flights_raw` равен сумме объёмов `flights_clean` и `flights_errors`, пока TTL не удалил старые сырые строки.
-- Сумма `flights_count` каждой витрины совпадает с количеством строк в `flights_clean`.
-- Для замеров по JFK выполните четыре аналитических запроса и подставьте новые значения `query_id` в блок `WITH target_queries`. Проверьте план с помощью EXPLAIN.
-
-### Результаты контрольного запуска
-
-На исходном стенде Windows использовались параметры `--limit 200000 --delay 0 --error-every 5` без искусственных бизнес-ошибок.
-
-Из 200 000 сообщений последней партии 151 519 прошли валидацию и 48 481 попали в карантин. За все запуски на стенде накопилось 630 005 исходных строк, 569 130 очищенных и 60 875 отклонённых. Обе витрины показали 569 130 рейсов и 15 092 отмены за 2025 год.
-
-| Вариант запроса | Время, мс | Прочитано строк | Объём чтения |
-|---|---:|---:|---:|
-| Сырой слой с валидацией | 599 | 630 005 | 148,21 MiB |
-| Storage без проекций и пропускающих индексов | 64 | 569 130 | 5,23 MiB |
-| Storage с оптимизациями | 29 | 61 727 | 612,86 KiB |
-| Дневная витрина | 37 | 35 841 | 7,98 MiB |
-
-В данном замере ClickHouse использовал проекцию `projection_by_route` и выбрал 8 из 70 гранул. Время выполнения зависит от оборудования, объёма данных и состояния кэшей.
-
-## Остановка и очистка
-
-Для временной остановки выполните `docker compose stop`. Для возобновления используйте `docker compose start` в том же проекте.
-
-**[SQL/DeleteDataFlights.sql](SQL/DeleteDataFlights.sql) безвозвратно очищает пять таблиц.** Перед очисткой остановите генератор, дождитесь завершения обработки и приостановите DAG. Скрипт сохраняет структуру таблиц, сообщения и смещения Kafka. Для обычного повторного запуска очистка не нужна.
+Для повторного запуска откройте терминал в той же папке проекта, выполните блок команд из раздела «Общая подготовка для обоих вариантов», затем `docker compose start`.
