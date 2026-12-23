@@ -195,7 +195,7 @@ with DAG(
                     _offset,
                     _error,
                     _raw_message,
-                    raw_record_inserted_at,
+                    '{param2}' AS raw_record_inserted_at,
                     error_reason
                 FROM staging.flights_errors_view(
                     inserted_at_start = '{param1}',
