@@ -10,23 +10,6 @@ KAFKA_CONN_ID = "kafka_default"
 TOPIC_NAME = "flights_stream"
 
 
-def check_kafka_message(message):
-    if message.value():
-        logging.info(
-            f"Получен сигнал из Kafka: partition={message.partition()}, offset={message.offset()}"
-        )
-        return True
-    return False
-
-
-def process_consumed_batch(message):
-    raw_val = (message.value() or b"").decode("utf-8", errors="replace")
-    logging.info(
-        f"[Consumed] partition={message.partition()} offset={message.offset()} "
-        f"| payload_preview={raw_val[:120]}"
-    )
-
-
 default_args = {
     "owner": "airflow",
     "start_date": datetime(2026, 10, 1),
@@ -47,7 +30,7 @@ with DAG(
         task_id="wait_for_kafka_stream",
         kafka_config_id=KAFKA_CONN_ID,
         topics=[TOPIC_NAME],
-        apply_function="flights_kafka_watcher_dag.check_kafka_message",
+        apply_function="flights_kafka_callback.any_message_exists",
         poll_timeout=5,
         poll_interval=10,
         commit_offset=False,
@@ -58,10 +41,10 @@ with DAG(
         task_id="consume_microbatch",
         kafka_config_id=KAFKA_CONN_ID,
         topics=[TOPIC_NAME],
-        apply_function="flights_kafka_watcher_dag.process_consumed_batch",
+        apply_function="flights_kafka_callback.ignore_message",
         commit_cadence="end_of_operator",
-        max_messages=None,
-        max_batch_size=50000,
+        max_messages=300000,
+        max_batch_size=70000,
         poll_timeout=10
     )
 

@@ -309,7 +309,20 @@ CREATE TABLE staging.flights_errors
     `_raw_message` Nullable(String),
     `raw_record_inserted_at` DateTime64(3, 'Europe/Moscow'),
     `record_inserted_at` DateTime64(3, 'Europe/Moscow') DEFAULT now64(3, 'Europe/Moscow'),
-    `error_reason` LowCardinality(String)
+    `error_reason` LowCardinality(String),
+    INDEX raw_record_inserted_at_minmax raw_record_inserted_at TYPE minmax GRANULARITY 1,
+    PROJECTION projection_by_error_time
+    (
+        SELECT
+            raw_record_inserted_at,
+            record_inserted_at,
+            error_reason,
+            op_unique_carrier,
+            origin,
+            dest,
+            fl_date
+        ORDER BY raw_record_inserted_at, error_reason
+    )
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(record_inserted_at)
