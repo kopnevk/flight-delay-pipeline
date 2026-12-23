@@ -53,7 +53,7 @@ default_args = {
 with DAG(
     dag_id="flights_incremental_etl_dag",
     default_args=default_args,
-    schedule_interval=None,
+    schedule=None,
     catchup=False,
     max_active_runs=1,
     tags=["clickhouse", "flights", "lab8"],
