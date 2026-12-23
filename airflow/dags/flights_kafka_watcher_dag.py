@@ -31,9 +31,7 @@ with DAG(
         kafka_config_id=KAFKA_CONN_ID,
         topics=[TOPIC_NAME],
         apply_function="flights_kafka_callback.any_message_exists",
-        poll_timeout=5,
-        poll_interval=10,
-        commit_offset=False,
+        commit_offset=False
     )
 
 
@@ -43,8 +41,8 @@ with DAG(
         topics=[TOPIC_NAME],
         apply_function="flights_kafka_callback.ignore_message",
         commit_cadence="end_of_operator",
-        max_messages=300000,
-        max_batch_size=70000,
+        max_messages=500000,
+        max_batch_size=50000,
         poll_timeout=10
     )
 
@@ -53,8 +51,7 @@ with DAG(
         task_id="trigger_incremental_etl_dag",
         trigger_dag_id="flights_incremental_etl_dag",
         wait_for_completion=True,
-        poke_interval=10,
-        deferrable=True,
+        poke_interval=10
     )
 
     wait_for_kafka_stream >> consume_microbatch >> trigger_etl_dag
