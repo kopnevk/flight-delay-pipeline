@@ -340,11 +340,21 @@ SETTINGS index_granularity = 8192;
 -- Обшие правила
 
 CREATE OR REPLACE VIEW staging.flights_validation_view AS
+WITH
+    {inserted_at_start:DateTime64(3, 'Europe/Moscow')} AS inserted_start,
+    {inserted_at_end:DateTime64(3, 'Europe/Moscow')} AS inserted_end,
+    q0 AS
+    (
+        SELECT *
+        FROM staging.flights_raw
+        WHERE record_inserted_at > inserted_start
+          AND record_inserted_at <= inserted_end
+    )
 SELECT
     q1.*,
     multiIf(
         _error IS NOT NULL AND _error != '',
-            'kafka_json_parse_error',
+        'kafka_json_parse_error',
         parsed_airline_id IS NULL
           OR parsed_fl_date IS NULL
           OR op_unique_carrier IS NULL
@@ -414,7 +424,7 @@ FROM
         toFloat64OrNull(crs_arr_time) AS n_crs_arr_time,
         toFloat64OrNull(dep_time) AS n_dep_time,
         toFloat64OrNull(arr_time) AS n_arr_time
-    FROM staging.flights_raw
+    FROM q0
 ) AS q1;
 
 
@@ -477,8 +487,7 @@ AS WITH
     q0 AS
     (
         SELECT *
-        FROM staging.flights_validation_view
-        WHERE (record_inserted_at > inserted_start) AND (record_inserted_at <= inserted_end)
+        FROM staging.flights_validation_view(record_inserted_at = inserted_start, record_inserted_at = inserted_end)
     )
 SELECT
     assumeNotNull(q0.parsed_airline_id) AS airline_id,
@@ -600,8 +609,7 @@ AS WITH
     q0 AS
     (
         SELECT *
-        FROM staging.flights_validation_view
-        WHERE (record_inserted_at > inserted_start) AND (record_inserted_at <= inserted_end)
+        FROM staging.flights_validation_view(record_inserted_at = inserted_start, record_inserted_at = inserted_end)
     )
 SELECT
     q0.airline_id,
