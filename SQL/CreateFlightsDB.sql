@@ -57,8 +57,15 @@ CREATE TABLE staging.flights_queue
     `any_delay` Nullable(String)
 )
 ENGINE = Kafka
-SETTINGS kafka_broker_list = 'kafka:9092', kafka_topic_list = 'flights_stream',
-	kafka_group_name = 'clickhouse_flights_group', kafka_format = 'JSONEachRow', kafka_handle_error_mode = 'stream';
+SETTINGS kafka_broker_list = 'kafka:9092',
+        kafka_topic_list = 'flights_stream',
+	    kafka_group_name = 'clickhouse_flights_group', 
+        kafka_format = 'JSONEachRow', 
+        kafka_handle_error_mode = 'stream',
+        kafka_num_consumers = 3,
+        kafka_thread_per_consumer = 1,
+        kafka_max_block_size = 10000,
+        kafka_flush_interval_ms = 3000;
 
 
 
