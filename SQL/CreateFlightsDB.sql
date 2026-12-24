@@ -487,7 +487,7 @@ AS WITH
     q0 AS
     (
         SELECT *
-        FROM staging.flights_validation_view(record_inserted_at = inserted_start, record_inserted_at = inserted_end)
+        FROM staging.flights_validation_view(inserted_at_start = inserted_start, inserted_at_end = inserted_end)
     )
 SELECT
     assumeNotNull(q0.parsed_airline_id) AS airline_id,
@@ -609,7 +609,7 @@ AS WITH
     q0 AS
     (
         SELECT *
-        FROM staging.flights_validation_view(record_inserted_at = inserted_start, record_inserted_at = inserted_end)
+        FROM staging.flights_validation_view(inserted_at_start = inserted_start, inserted_at_end = inserted_end)
     )
 SELECT
     q0.airline_id,
